@@ -1,4 +1,4 @@
-const CACHE_NAME = 'punits-gym-plan-v6';
+const CACHE_NAME = 'punits-gym-plan-v7';
 const urlsToCache = [
   './',
   './index.html',

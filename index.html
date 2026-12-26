@@ -132,6 +132,22 @@
     -webkit-backdrop-filter:blur(24px) saturate(160%);
     border-bottom:1px solid rgba(139,92,246,0.12);
   }
+  .plan-switch {
+    display:flex; gap:8px; padding:12px 14px 0;
+    background:rgba(8,2,21,0.92);
+  }
+  .plan-btn {
+    flex:1; padding:10px; border-radius:12px;
+    border:1px solid rgba(255,255,255,0.08);
+    background:rgba(255,255,255,0.03);
+    color:rgba(255,255,255,0.4); cursor:pointer;
+    font-family:'DM Sans',sans-serif; font-weight:700; font-size:13px;
+    transition:all 0.2s;
+  }
+  .plan-btn.active {
+    background:linear-gradient(145deg,rgba(var(--accent-rgb),0.28),rgba(var(--accent-rgb),0.1));
+    border-color:rgba(var(--accent-rgb),0.5); color:var(--accent);
+  }
   .tabs::-webkit-scrollbar { display:none; }
   .tab {
     flex-shrink:0;
@@ -575,6 +591,7 @@
   </div>
 </div>
 
+<div class="plan-switch" id="plan-switch"></div>
 <div class="tabs" id="tabs"></div>
 <div id="content"></div>
 
@@ -592,7 +609,7 @@
 </div>
 
 <script>
-const days = [
+const gymDays = [
   {
     day:"Monday", icon:"💪", tag:"Push Day", focus:"Chest, Triceps & Arm Size", accent:"#FF4ECD", accentRgb:"255,78,205",
     exercises:[
@@ -878,6 +895,46 @@ const days = [
   },
 ];
 
+// Home plan: 30-day progressive challenge (+1 rep/day, +2 sec plank/day)
+const HOME_START_KEY = 'homeStart_v2';
+function tomorrowISO() { const d = new Date(); d.setDate(d.getDate() + 1); return localISO(d); }
+function localISO(d) { return new Date(d.getTime() - d.getTimezoneOffset()*60000).toISOString().slice(0,10); }
+let homeStart = null;
+try {
+  homeStart = localStorage.getItem(HOME_START_KEY);
+  if (!homeStart) { homeStart = tomorrowISO(); localStorage.setItem(HOME_START_KEY, homeStart); }
+} catch { homeStart = tomorrowISO(); }
+const HOME_COLORS = [["#FF4ECD","255,78,205"],["#FF8FAB","255,143,171"],["#FF3D00","255,61,0"],["#FFBE00","255,190,0"],["#A855F7","168,85,247"]];
+const homeDays = Array.from({ length: 30 }, (_, i) => {
+  const n = i + 1, c = HOME_COLORS[i % HOME_COLORS.length];
+  const date = new Date(homeStart + 'T00:00:00'); date.setDate(date.getDate() + i);
+  const label = date.toLocaleDateString('en-GB', { day:'numeric', month:'short' });
+  const mk = (name, reps, machine, tip, target) => ({ name, sets:"1 round", reps, machine, tip, type:"bodyweight", target });
+  return {
+    day:`Day ${n}`, short:`D${n}`, icon:"🏠", tag:`Home Plan · ${label}`, focus:`Day ${n} of 30`, accent:c[0], accentRgb:c[1],
+    exercises:[
+      mk("Squats", `${9+n} reps`, "Open floor space", "Chest up, knees track over toes, sit back and down.", "Legs & Glutes"),
+      mk("Push-ups", `${9+n} reps`, "Floor / Mat", "Body in a straight line, lower your chest to the floor. Knees down is fine if needed.", "Chest & Triceps"),
+      mk("Mountain Climbers", `${19+n} reps`, "Floor / Mat", "Hands under shoulders, drive knees to your chest with a flat back.", "Core / Cardio"),
+      mk("Plank", `${18+2*n} sec`, "Floor / Mat", "Hips level, squeeze glutes, breathe steadily.", "Core"),
+    ],
+    stretches:[]
+  };
+});
+
+let plan = (function(){ try { return localStorage.getItem('plan') === 'home' ? 'home' : 'gym'; } catch { return 'gym'; } })();
+let days = plan === 'home' ? homeDays : gymDays;
+
+function switchPlan(p) {
+  plan = p;
+  days = p === 'home' ? homeDays : gymDays;
+  try { localStorage.setItem('plan', p); } catch {}
+  cardState.ex = null;
+  cardState.str = null;
+  activeDay = initialDay();
+  render();
+}
+
 const tips = [
   "🥤 Drink water between every single set",
   "😴 Sleep 7–8 hours – muscles grow during rest, not during workouts",
@@ -914,7 +971,14 @@ function renderLogFields(ex, idx) {
 }
 
 // Map JS getDay() (0=Sun … 6=Sat) → days array index (0=Mon … 6=Sun)
-let activeDay = (new Date().getDay() + 6) % 7;
+function initialDay() {
+  if (plan === 'home') {
+    const diff = Math.round((new Date(localISO(new Date()) + 'T00:00:00') - new Date(homeStart + 'T00:00:00')) / 864e5);
+    return Math.max(0, Math.min(29, diff));
+  }
+  return (new Date().getDay() + 6) % 7;
+}
+let activeDay = initialDay();
 
 // Render today's date in the header
 (function() {
@@ -1114,13 +1178,16 @@ function render() {
   document.documentElement.style.setProperty('--accent', day.accent);
   document.documentElement.style.setProperty('--accent-rgb', day.accentRgb);
 
+  document.getElementById('plan-switch').innerHTML = [['gym','🏋️ Gym Plan'],['home','🏠 Home Plan']].map(([k,l]) =>
+    `<button class="plan-btn ${plan === k ? 'active' : ''}" onclick="switchPlan('${k}')">${l}</button>`).join('');
+
   const tabsEl = document.getElementById('tabs');
   tabsEl.innerHTML = days.map((d, i) => `
     <button class="tab ${i === activeDay ? 'active' : ''}"
       ${i === activeDay ? `style="--accent:${d.accent};--accent-rgb:${d.accentRgb}"` : ''}
       onclick="switchDay(${i})">
       <span class="tab-icon">${d.icon}</span>
-      ${d.day.slice(0,3)}
+      ${d.short || d.day.slice(0,3)}
     </button>
   `).join('');
 
@@ -1302,12 +1369,12 @@ function saveLog() {
 }
 
 function exKey(exName) {
-  return `${days[activeDay].day}::${exName}`;
+  return `${plan === 'home' ? 'Home ' : ''}${days[activeDay].day}::${exName}`;
 }
 
 function getExLog(exName) {
   const key = exKey(exName);
-  if (!gymLog[today]) gymLog[today] = { day: days[activeDay].day, exercises: {} };
+  if (!gymLog[today]) gymLog[today] = { day: days[activeDay].day, plan, exercises: {} };
   if (!gymLog[today].exercises[key]) gymLog[today].exercises[key] = {};
   return gymLog[today].exercises[key];
 }
